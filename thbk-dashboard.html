@@ -1,0 +1,1104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>THBK Token Mint & Burn Analysis</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap');
+        
+        :root {
+            --bg-primary: #0a0f1a;
+            --bg-secondary: #111827;
+            --bg-card: #1a2234;
+            --accent-mint: #10b981;
+            --accent-mint-glow: rgba(16, 185, 129, 0.3);
+            --accent-burn: #ef4444;
+            --accent-burn-glow: rgba(239, 68, 68, 0.3);
+            --accent-net: #8b5cf6;
+            --text-primary: #f9fafb;
+            --text-secondary: #9ca3af;
+            --border: rgba(255,255,255,0.08);
+        }
+        
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Space Grotesk', sans-serif;
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            min-height: 100vh;
+            line-height: 1.6;
+        }
+        
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 2rem;
+        }
+        
+        header {
+            text-align: center;
+            padding: 3rem 0;
+            position: relative;
+        }
+        
+        header::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 600px;
+            height: 300px;
+            background: radial-gradient(ellipse, var(--accent-mint-glow), transparent 70%);
+            filter: blur(60px);
+            pointer-events: none;
+            opacity: 0.4;
+        }
+        
+        h1 {
+            font-size: 3rem;
+            font-weight: 700;
+            background: linear-gradient(135deg, var(--accent-mint), var(--accent-burn));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            margin-bottom: 0.5rem;
+            position: relative;
+        }
+        
+        .subtitle {
+            color: var(--text-secondary);
+            font-size: 1.1rem;
+            font-family: 'JetBrains Mono', monospace;
+        }
+        
+        .contract-address {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.85rem;
+            color: var(--text-secondary);
+            background: var(--bg-card);
+            padding: 0.5rem 1rem;
+            border-radius: 8px;
+            display: inline-block;
+            margin-top: 1rem;
+            border: 1px solid var(--border);
+        }
+        
+        .refresh-section {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 1rem;
+            margin: 2rem 0;
+            flex-wrap: wrap;
+        }
+        
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 0.75rem 1.5rem;
+            border-radius: 8px;
+            font-family: 'Space Grotesk', sans-serif;
+            font-weight: 500;
+            cursor: pointer;
+            border: none;
+            transition: all 0.2s;
+            font-size: 1rem;
+        }
+        
+        .btn-refresh {
+            background: linear-gradient(135deg, #3b82f6, #1d4ed8);
+            color: white;
+            padding: 1rem 2rem;
+            font-size: 1.1rem;
+        }
+        
+        .btn-refresh:hover:not(:disabled) {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 20px rgba(59, 130, 246, 0.4);
+        }
+        
+        .btn-refresh:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+        
+        .btn-refresh .spinner {
+            display: none;
+            width: 20px;
+            height: 20px;
+            border: 2px solid rgba(255,255,255,0.3);
+            border-top-color: white;
+            border-radius: 50%;
+            animation: spin 0.8s linear infinite;
+        }
+        
+        .btn-refresh.loading .spinner {
+            display: block;
+        }
+        
+        .btn-refresh.loading .btn-text {
+            display: none;
+        }
+        
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+        
+        .last-updated {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.85rem;
+            color: var(--text-secondary);
+        }
+        
+        .status-message {
+            background: var(--bg-card);
+            border-radius: 12px;
+            padding: 1.5rem;
+            margin: 2rem 0;
+            border: 1px solid var(--border);
+            text-align: center;
+            display: none;
+        }
+        
+        .status-message.visible {
+            display: block;
+        }
+        
+        .status-message.error {
+            border-color: var(--accent-burn);
+            color: var(--accent-burn);
+        }
+        
+        .status-message.loading {
+            border-color: #3b82f6;
+            color: #60a5fa;
+        }
+        
+        .progress-bar {
+            width: 100%;
+            height: 4px;
+            background: var(--bg-secondary);
+            border-radius: 2px;
+            margin-top: 1rem;
+            overflow: hidden;
+        }
+        
+        .progress-bar-fill {
+            height: 100%;
+            background: linear-gradient(90deg, var(--accent-mint), #3b82f6);
+            width: 0%;
+            transition: width 0.3s;
+        }
+        
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 1.5rem;
+            margin: 3rem 0;
+        }
+        
+        .stat-card {
+            background: var(--bg-card);
+            border-radius: 16px;
+            padding: 1.75rem;
+            border: 1px solid var(--border);
+            position: relative;
+            overflow: hidden;
+            transition: transform 0.3s, box-shadow 0.3s;
+        }
+        
+        .stat-card:hover {
+            transform: translateY(-4px);
+        }
+        
+        .stat-card.mint {
+            border-left: 4px solid var(--accent-mint);
+        }
+        
+        .stat-card.mint:hover {
+            box-shadow: 0 10px 40px var(--accent-mint-glow);
+        }
+        
+        .stat-card.burn {
+            border-left: 4px solid var(--accent-burn);
+        }
+        
+        .stat-card.burn:hover {
+            box-shadow: 0 10px 40px var(--accent-burn-glow);
+        }
+        
+        .stat-card.net {
+            border-left: 4px solid var(--accent-net);
+        }
+        
+        .stat-label {
+            font-size: 0.875rem;
+            color: var(--text-secondary);
+            text-transform: uppercase;
+            letter-spacing: 0.1em;
+            margin-bottom: 0.5rem;
+        }
+        
+        .stat-value {
+            font-size: 2rem;
+            font-weight: 700;
+            font-family: 'JetBrains Mono', monospace;
+        }
+        
+        .stat-value.mint { color: var(--accent-mint); }
+        .stat-value.burn { color: var(--accent-burn); }
+        .stat-value.net { color: var(--accent-net); }
+        
+        .stat-subtext {
+            font-size: 0.875rem;
+            color: var(--text-secondary);
+            margin-top: 0.25rem;
+        }
+        
+        .section {
+            margin: 4rem 0;
+        }
+        
+        .section-title {
+            font-size: 1.5rem;
+            font-weight: 600;
+            margin-bottom: 1.5rem;
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+        }
+        
+        .chart-container {
+            background: var(--bg-card);
+            border-radius: 16px;
+            padding: 2rem;
+            border: 1px solid var(--border);
+            margin-bottom: 2rem;
+        }
+        
+        .chart-wrapper {
+            height: 400px;
+            position: relative;
+        }
+        
+        .table-container {
+            background: var(--bg-card);
+            border-radius: 16px;
+            border: 1px solid var(--border);
+            overflow: hidden;
+        }
+        
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.875rem;
+        }
+        
+        th {
+            background: var(--bg-secondary);
+            padding: 1rem;
+            text-align: left;
+            font-weight: 600;
+            color: var(--text-secondary);
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            font-size: 0.75rem;
+            border-bottom: 1px solid var(--border);
+        }
+        
+        td {
+            padding: 1rem;
+            border-bottom: 1px solid var(--border);
+        }
+        
+        tr:last-child td {
+            border-bottom: none;
+        }
+        
+        tr:hover {
+            background: rgba(255,255,255,0.02);
+        }
+        
+        .address {
+            color: var(--text-secondary);
+            font-size: 0.8rem;
+        }
+        
+        .volume-mint { color: var(--accent-mint); }
+        .volume-burn { color: var(--accent-burn); }
+        
+        .export-section {
+            background: var(--bg-card);
+            border-radius: 16px;
+            padding: 2rem;
+            border: 1px solid var(--border);
+            margin-top: 3rem;
+        }
+        
+        .export-buttons {
+            display: flex;
+            gap: 1rem;
+            flex-wrap: wrap;
+            margin-top: 1rem;
+        }
+        
+        .btn-primary {
+            background: linear-gradient(135deg, var(--accent-mint), #059669);
+            color: white;
+        }
+        
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 20px var(--accent-mint-glow);
+        }
+        
+        .btn-secondary {
+            background: var(--bg-secondary);
+            color: var(--text-primary);
+            border: 1px solid var(--border);
+        }
+        
+        .btn-secondary:hover {
+            background: var(--bg-primary);
+        }
+        
+        .whale-badge {
+            display: inline-block;
+            padding: 0.25rem 0.5rem;
+            border-radius: 4px;
+            font-size: 0.7rem;
+            font-weight: 600;
+            background: rgba(139, 92, 246, 0.2);
+            color: var(--accent-net);
+        }
+        
+        .generated-time {
+            text-align: center;
+            color: var(--text-secondary);
+            font-size: 0.875rem;
+            padding: 2rem 0;
+            font-family: 'JetBrains Mono', monospace;
+        }
+        
+        .no-data {
+            text-align: center;
+            padding: 4rem 2rem;
+            color: var(--text-secondary);
+        }
+        
+        .no-data h2 {
+            margin-bottom: 1rem;
+            color: var(--text-primary);
+        }
+        
+        #dashboard-content {
+            display: none;
+        }
+        
+        #dashboard-content.visible {
+            display: block;
+        }
+        
+        .initial-state {
+            text-align: center;
+            padding: 6rem 2rem;
+        }
+        
+        .initial-state h2 {
+            font-size: 1.5rem;
+            margin-bottom: 1rem;
+            color: var(--text-primary);
+        }
+        
+        .initial-state p {
+            color: var(--text-secondary);
+            margin-bottom: 2rem;
+        }
+        
+        @media (max-width: 768px) {
+            .container { padding: 1rem; }
+            h1 { font-size: 2rem; }
+            .stat-value { font-size: 1.5rem; }
+            .chart-wrapper { height: 300px; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>THBK Token Analytics</h1>
+            <p class="subtitle">Mint & Burn Analysis Dashboard</p>
+            <div class="contract-address">
+                Contract: 0xaf5186c1B621dfdBCD80d55bB0A83862FDf9c24A
+            </div>
+        </header>
+        
+        <div class="refresh-section">
+            <button class="btn btn-refresh" id="refreshBtn" onclick="refreshData()">
+                <span class="spinner"></span>
+                <span class="btn-text">🔄 Refresh Data</span>
+            </button>
+            <span class="last-updated" id="lastUpdated"></span>
+        </div>
+        
+        <div class="status-message" id="statusMessage">
+            <span id="statusText"></span>
+            <div class="progress-bar">
+                <div class="progress-bar-fill" id="progressBar"></div>
+            </div>
+        </div>
+        
+        <div class="initial-state" id="initialState">
+            <h2>Welcome to THBK Analytics</h2>
+            <p>Click the Refresh Data button above to fetch the latest mint and burn data from KUB Chain.</p>
+        </div>
+        
+        <div id="dashboard-content">
+            <div class="stats-grid" id="statsGrid">
+                <!-- Stats cards will be inserted here -->
+            </div>
+            
+            <section class="section">
+                <h2 class="section-title">📊 Monthly Volume Trends</h2>
+                <div class="chart-container">
+                    <div class="chart-wrapper">
+                        <canvas id="volumeChart"></canvas>
+                    </div>
+                </div>
+            </section>
+            
+            <section class="section">
+                <h2 class="section-title">📈 Cumulative Net Supply</h2>
+                <div class="chart-container">
+                    <div class="chart-wrapper">
+                        <canvas id="netChart"></canvas>
+                    </div>
+                </div>
+            </section>
+            
+            <section class="section">
+                <h2 class="section-title">📅 Monthly Breakdown</h2>
+                <div class="table-container">
+                    <table id="monthlyTable">
+                        <thead>
+                            <tr>
+                                <th>Month</th>
+                                <th>Mint Vol</th>
+                                <th>Burn Vol</th>
+                                <th>Net</th>
+                                <th>Mint Events</th>
+                                <th>Burn Events</th>
+                                <th title="Number of whale wallets (>20K THBK) for Mints / Burns">🐋 Whale Wallets (M/B)</th>
+                            </tr>
+                        </thead>
+                        <tbody id="monthlyTableBody">
+                        </tbody>
+                    </table>
+                </div>
+                <p style="color: var(--text-secondary); font-size: 0.85rem; margin-top: 1rem; padding-left: 0.5rem;">
+                    <strong>🐋 Whale Wallets (M/B):</strong> Shows the count of unique wallet addresses that minted or burned more than 20,000 THBK in that month. 
+                    Format is <span style="color: var(--accent-mint);">Mint Whales</span> / <span style="color: var(--accent-burn);">Burn Whales</span>.
+                    For example, "4 / 2" means 4 wallets minted >20K THBK and 2 wallets burned >20K THBK that month.
+                </p>
+            </section>
+            
+            <section class="section">
+                <h2 class="section-title">🏆 Top Minters</h2>
+                <div class="table-container">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>#</th>
+                                <th>Address</th>
+                                <th>Total Volume</th>
+                                <th># Transactions</th>
+                                <th>Avg per Tx</th>
+                            </tr>
+                        </thead>
+                        <tbody id="topMintersBody">
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+            
+            <section class="section">
+                <h2 class="section-title">🔥 Top Burners</h2>
+                <div class="table-container">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>#</th>
+                                <th>Address</th>
+                                <th>Total Volume</th>
+                                <th># Transactions</th>
+                                <th>Avg per Tx</th>
+                            </tr>
+                        </thead>
+                        <tbody id="topBurnersBody">
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+            
+            <div class="export-section">
+                <h2 class="section-title">📥 Export Data</h2>
+                <p style="color: var(--text-secondary);">Download the analysis data in CSV format for further analysis.</p>
+                <div class="export-buttons">
+                    <button class="btn btn-primary" onclick="exportMonthlyCSV()">
+                        📊 Monthly Summary CSV
+                    </button>
+                    <button class="btn btn-secondary" onclick="exportWhalesCSV()">
+                        🐋 Whale Addresses CSV
+                    </button>
+                    <button class="btn btn-secondary" onclick="exportAllCSV()">
+                        📦 Full Data CSV
+                    </button>
+                </div>
+            </div>
+        </div>
+        
+        <p class="generated-time" id="generatedTime"></p>
+    </div>
+    
+    <script>
+        // Configuration
+        const CONFIG = {
+            THBK_CONTRACT: '0xaf5186c1B621dfdBCD80d55bB0A83862FDf9c24A',
+            ZERO_ADDRESS: '0x0000000000000000000000000000000000000000',
+            START_DATE: new Date('2025-08-01'),
+            WHALE_THRESHOLD: 20000,
+            API_URL: 'https://www.kubscan.com/api'
+        };
+        
+        // Global state
+        let analysisData = {
+            monthlyData: [],
+            topMinters: [],
+            topBurners: [],
+            results: null
+        };
+        
+        let volumeChart = null;
+        let netChart = null;
+        
+        // Utility functions
+        function formatNumber(num, decimals = 0) {
+            return num.toLocaleString('en-US', { 
+                minimumFractionDigits: decimals, 
+                maximumFractionDigits: decimals 
+            });
+        }
+        
+        function formatMonth(dateStr) {
+            const date = new Date(dateStr + '-01');
+            return date.toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+        }
+        
+        function showStatus(message, type = 'loading') {
+            const statusEl = document.getElementById('statusMessage');
+            const textEl = document.getElementById('statusText');
+            statusEl.className = `status-message visible ${type}`;
+            textEl.textContent = message;
+        }
+        
+        function hideStatus() {
+            document.getElementById('statusMessage').classList.remove('visible');
+        }
+        
+        function updateProgress(percent) {
+            document.getElementById('progressBar').style.width = `${percent}%`;
+        }
+        
+        // API Functions
+        async function fetchAllMintBurnEvents() {
+            const allMintingEvents = [];
+            const allBurningEvents = [];
+            let page = 1;
+            let detectedDecimals = null;
+            
+            showStatus('Fetching THBK mint and burn events from KUB Chain...', 'loading');
+            updateProgress(10);
+            
+            while (true) {
+                const params = new URLSearchParams({
+                    module: 'account',
+                    action: 'tokentx',
+                    contractaddress: CONFIG.THBK_CONTRACT,
+                    address: CONFIG.ZERO_ADDRESS,
+                    page: page,
+                    offset: 10000,
+                    sort: 'asc'
+                });
+                
+                try {
+                    const response = await fetch(`${CONFIG.API_URL}?${params}`);
+                    const data = await response.json();
+                    
+                    if (data.status === '1' && data.result && data.result.length > 0) {
+                        const transfers = data.result;
+                        
+                        // Auto-detect decimals
+                        if (detectedDecimals === null && transfers.length > 0) {
+                            detectedDecimals = parseInt(transfers[0].tokenDecimal || 18);
+                        }
+                        
+                        // Filter minting events (from zero address)
+                        const mintingEvents = transfers.filter(tx => 
+                            tx.from.toLowerCase() === CONFIG.ZERO_ADDRESS.toLowerCase() &&
+                            (tx.tokenSymbol || '').toUpperCase() === 'THBK'
+                        );
+                        allMintingEvents.push(...mintingEvents);
+                        
+                        // Filter burning events (to zero address)
+                        const burningEvents = transfers.filter(tx => 
+                            tx.to.toLowerCase() === CONFIG.ZERO_ADDRESS.toLowerCase() &&
+                            (tx.tokenSymbol || '').toUpperCase() === 'THBK'
+                        );
+                        allBurningEvents.push(...burningEvents);
+                        
+                        showStatus(`Page ${page}: Found ${mintingEvents.length} mint events, ${burningEvents.length} burn events`, 'loading');
+                        updateProgress(Math.min(10 + page * 15, 80));
+                        
+                        if (data.result.length < 10000) {
+                            break;
+                        }
+                        page++;
+                    } else {
+                        break;
+                    }
+                } catch (error) {
+                    console.error(`Error fetching page ${page}:`, error);
+                    throw error;
+                }
+            }
+            
+            updateProgress(90);
+            return { mintingEvents: allMintingEvents, burningEvents: allBurningEvents, decimals: detectedDecimals };
+        }
+        
+        function analyzeMintBurnData(mintingEvents, burningEvents, decimals) {
+            const tokenDecimals = decimals || 18;
+            const divisor = Math.pow(10, tokenDecimals);
+            
+            // Filter events from START_DATE onwards
+            const filteredMinting = mintingEvents.filter(tx => {
+                const txDate = new Date(parseInt(tx.timeStamp) * 1000);
+                return txDate >= CONFIG.START_DATE;
+            });
+            
+            const filteredBurning = burningEvents.filter(tx => {
+                const txDate = new Date(parseInt(tx.timeStamp) * 1000);
+                return txDate >= CONFIG.START_DATE;
+            });
+            
+            // Unique users
+            const minters = new Set(filteredMinting.map(tx => tx.to));
+            const burners = new Set(filteredBurning.map(tx => tx.from));
+            
+            // Total volumes
+            const totalMinted = filteredMinting.reduce((sum, tx) => sum + parseInt(tx.value) / divisor, 0);
+            const totalBurned = filteredBurning.reduce((sum, tx) => sum + parseInt(tx.value) / divisor, 0);
+            const netSupply = totalMinted - totalBurned;
+            
+            // Monthly breakdown
+            const monthlyMints = {};
+            const monthlyBurns = {};
+            
+            filteredMinting.forEach(tx => {
+                const date = new Date(parseInt(tx.timeStamp) * 1000);
+                const monthKey = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+                const amount = parseInt(tx.value) / divisor;
+                
+                if (!monthlyMints[monthKey]) {
+                    monthlyMints[monthKey] = { count: 0, volume: 0, users: new Set(), maxTx: 0, userVolumes: {} };
+                }
+                monthlyMints[monthKey].count++;
+                monthlyMints[monthKey].volume += amount;
+                monthlyMints[monthKey].users.add(tx.to);
+                monthlyMints[monthKey].maxTx = Math.max(monthlyMints[monthKey].maxTx, amount);
+                monthlyMints[monthKey].userVolumes[tx.to] = (monthlyMints[monthKey].userVolumes[tx.to] || 0) + amount;
+            });
+            
+            filteredBurning.forEach(tx => {
+                const date = new Date(parseInt(tx.timeStamp) * 1000);
+                const monthKey = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+                const amount = parseInt(tx.value) / divisor;
+                
+                if (!monthlyBurns[monthKey]) {
+                    monthlyBurns[monthKey] = { count: 0, volume: 0, users: new Set(), maxTx: 0, userVolumes: {} };
+                }
+                monthlyBurns[monthKey].count++;
+                monthlyBurns[monthKey].volume += amount;
+                monthlyBurns[monthKey].users.add(tx.from);
+                monthlyBurns[monthKey].maxTx = Math.max(monthlyBurns[monthKey].maxTx, amount);
+                monthlyBurns[monthKey].userVolumes[tx.from] = (monthlyBurns[monthKey].userVolumes[tx.from] || 0) + amount;
+            });
+            
+            // Get all months sorted
+            const allMonths = [...new Set([...Object.keys(monthlyMints), ...Object.keys(monthlyBurns)])].sort();
+            
+            // Build monthly data array
+            const monthlyData = allMonths.map(month => {
+                const mintData = monthlyMints[month] || { count: 0, volume: 0, users: new Set(), maxTx: 0, userVolumes: {} };
+                const burnData = monthlyBurns[month] || { count: 0, volume: 0, users: new Set(), maxTx: 0, userVolumes: {} };
+                
+                const mintWhales = Object.values(mintData.userVolumes).filter(v => v > CONFIG.WHALE_THRESHOLD).length;
+                const burnWhales = Object.values(burnData.userVolumes).filter(v => v > CONFIG.WHALE_THRESHOLD).length;
+                
+                return {
+                    month: formatMonth(month),
+                    monthKey: month,
+                    mint_volume: mintData.volume,
+                    burn_volume: burnData.volume,
+                    net_volume: mintData.volume - burnData.volume,
+                    mint_count: mintData.count,
+                    burn_count: burnData.count,
+                    mint_users: mintData.users.size,
+                    burn_users: burnData.users.size,
+                    mint_whales: mintWhales,
+                    burn_whales: burnWhales,
+                    max_mint: mintData.maxTx,
+                    max_burn: burnData.maxTx
+                };
+            });
+            
+            // Top minters with transaction counts
+            const minterVolumes = {};
+            const minterCounts = {};
+            filteredMinting.forEach(tx => {
+                const amount = parseInt(tx.value) / divisor;
+                minterVolumes[tx.to] = (minterVolumes[tx.to] || 0) + amount;
+                minterCounts[tx.to] = (minterCounts[tx.to] || 0) + 1;
+            });
+            const topMinters = Object.entries(minterVolumes)
+                .sort((a, b) => b[1] - a[1])
+                .slice(0, 10)
+                .map(([addr, vol]) => ({
+                    address: addr,
+                    volume: vol,
+                    txCount: minterCounts[addr],
+                    avgAmount: vol / minterCounts[addr]
+                }));
+            
+            // Top burners with transaction counts
+            const burnerVolumes = {};
+            const burnerCounts = {};
+            filteredBurning.forEach(tx => {
+                const amount = parseInt(tx.value) / divisor;
+                burnerVolumes[tx.from] = (burnerVolumes[tx.from] || 0) + amount;
+                burnerCounts[tx.from] = (burnerCounts[tx.from] || 0) + 1;
+            });
+            const topBurners = Object.entries(burnerVolumes)
+                .sort((a, b) => b[1] - a[1])
+                .slice(0, 10)
+                .map(([addr, vol]) => ({
+                    address: addr,
+                    volume: vol,
+                    txCount: burnerCounts[addr],
+                    avgAmount: vol / burnerCounts[addr]
+                }));
+            
+            return {
+                results: {
+                    total_minted: totalMinted,
+                    total_burned: totalBurned,
+                    net_supply: netSupply,
+                    minting_events: filteredMinting.length,
+                    burning_events: filteredBurning.length,
+                    unique_minters: minters.size,
+                    unique_burners: burners.size
+                },
+                monthlyData,
+                topMinters,
+                topBurners
+            };
+        }
+        
+        // UI Update Functions
+        function updateStatsGrid(results) {
+            const burnRate = results.total_minted > 0 ? (results.total_burned / results.total_minted * 100) : 0;
+            const supplyType = results.net_supply > 0 ? 'Inflationary' : 'Deflationary';
+            
+            document.getElementById('statsGrid').innerHTML = `
+                <div class="stat-card mint">
+                    <div class="stat-label">Total Minted</div>
+                    <div class="stat-value mint">${formatNumber(results.total_minted)}</div>
+                    <div class="stat-subtext">${formatNumber(results.minting_events)} events • ${formatNumber(results.unique_minters)} unique users</div>
+                </div>
+                <div class="stat-card burn">
+                    <div class="stat-label">Total Burned</div>
+                    <div class="stat-value burn">${formatNumber(results.total_burned)}</div>
+                    <div class="stat-subtext">${formatNumber(results.burning_events)} events • ${formatNumber(results.unique_burners)} unique users</div>
+                </div>
+                <div class="stat-card net">
+                    <div class="stat-label">Net Supply Change</div>
+                    <div class="stat-value net">${results.net_supply >= 0 ? '+' : ''}${formatNumber(results.net_supply)}</div>
+                    <div class="stat-subtext">${supplyType} • ${burnRate.toFixed(1)}% burn rate</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-label">Analysis Period</div>
+                    <div class="stat-value" style="font-size: 1.5rem; color: var(--text-primary);">Aug 2025 → Now</div>
+                    <div class="stat-subtext">Whale threshold: >${formatNumber(CONFIG.WHALE_THRESHOLD)} THBK</div>
+                </div>
+            `;
+        }
+        
+        function updateMonthlyTable(monthlyData) {
+            const tbody = document.getElementById('monthlyTableBody');
+            tbody.innerHTML = monthlyData.map(d => `
+                <tr>
+                    <td>${d.month}</td>
+                    <td class="volume-mint">${formatNumber(d.mint_volume)}</td>
+                    <td class="volume-burn">${formatNumber(d.burn_volume)}</td>
+                    <td style="color: ${d.net_volume >= 0 ? 'var(--accent-mint)' : 'var(--accent-burn)'}">
+                        ${d.net_volume >= 0 ? '+' : ''}${formatNumber(d.net_volume)}
+                    </td>
+                    <td>${formatNumber(d.mint_count)}</td>
+                    <td>${formatNumber(d.burn_count)}</td>
+                    <td><span class="whale-badge" title="${d.mint_whales} whale minter(s), ${d.burn_whales} whale burner(s)">${d.mint_whales} / ${d.burn_whales}</span></td>
+                </tr>
+            `).join('');
+        }
+        
+        function updateTopTables(topMinters, topBurners) {
+            document.getElementById('topMintersBody').innerHTML = topMinters.map((m, i) => `
+                <tr>
+                    <td>${i + 1}</td>
+                    <td class="address">${m.address}</td>
+                    <td class="volume-mint">${formatNumber(m.volume, 2)} THBK</td>
+                    <td>${formatNumber(m.txCount)}</td>
+                    <td class="volume-mint">${formatNumber(m.avgAmount, 2)} THBK</td>
+                </tr>
+            `).join('');
+            
+            document.getElementById('topBurnersBody').innerHTML = topBurners.map((b, i) => `
+                <tr>
+                    <td>${i + 1}</td>
+                    <td class="address">${b.address}</td>
+                    <td class="volume-burn">${formatNumber(b.volume, 2)} THBK</td>
+                    <td>${formatNumber(b.txCount)}</td>
+                    <td class="volume-burn">${formatNumber(b.avgAmount, 2)} THBK</td>
+                </tr>
+            `).join('');
+        }
+        
+        function updateCharts(monthlyData) {
+            const labels = monthlyData.map(d => d.month);
+            const mintData = monthlyData.map(d => d.mint_volume);
+            const burnData = monthlyData.map(d => d.burn_volume);
+            
+            // Destroy existing charts
+            if (volumeChart) volumeChart.destroy();
+            if (netChart) netChart.destroy();
+            
+            // Volume Chart
+            const volumeCtx = document.getElementById('volumeChart').getContext('2d');
+            volumeChart = new Chart(volumeCtx, {
+                type: 'bar',
+                data: {
+                    labels: labels,
+                    datasets: [
+                        {
+                            label: 'Minted',
+                            data: mintData,
+                            backgroundColor: 'rgba(16, 185, 129, 0.7)',
+                            borderColor: '#10b981',
+                            borderWidth: 1
+                        },
+                        {
+                            label: 'Burned',
+                            data: burnData,
+                            backgroundColor: 'rgba(239, 68, 68, 0.7)',
+                            borderColor: '#ef4444',
+                            borderWidth: 1
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            labels: { color: '#9ca3af' }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            ticks: { color: '#9ca3af' },
+                            grid: { color: 'rgba(255,255,255,0.05)' }
+                        },
+                        y: {
+                            ticks: { 
+                                color: '#9ca3af',
+                                callback: v => v.toLocaleString()
+                            },
+                            grid: { color: 'rgba(255,255,255,0.05)' }
+                        }
+                    }
+                }
+            });
+            
+            // Cumulative Net Supply Chart
+            let cumulative = 0;
+            const cumulativeData = monthlyData.map(d => {
+                cumulative += d.net_volume;
+                return cumulative;
+            });
+            
+            const netCtx = document.getElementById('netChart').getContext('2d');
+            netChart = new Chart(netCtx, {
+                type: 'line',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: 'Cumulative Net Supply Change',
+                        data: cumulativeData,
+                        borderColor: '#8b5cf6',
+                        backgroundColor: 'rgba(139, 92, 246, 0.1)',
+                        fill: true,
+                        tension: 0.3,
+                        pointRadius: 4,
+                        pointBackgroundColor: '#8b5cf6'
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            labels: { color: '#9ca3af' }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            ticks: { color: '#9ca3af' },
+                            grid: { color: 'rgba(255,255,255,0.05)' }
+                        },
+                        y: {
+                            ticks: { 
+                                color: '#9ca3af',
+                                callback: v => v.toLocaleString()
+                            },
+                            grid: { color: 'rgba(255,255,255,0.05)' }
+                        }
+                    }
+                }
+            });
+        }
+        
+        // Main refresh function
+        async function refreshData() {
+            const btn = document.getElementById('refreshBtn');
+            btn.disabled = true;
+            btn.classList.add('loading');
+            
+            try {
+                // Fetch data
+                const { mintingEvents, burningEvents, decimals } = await fetchAllMintBurnEvents();
+                
+                showStatus('Processing data...', 'loading');
+                updateProgress(95);
+                
+                // Analyze data
+                const analysis = analyzeMintBurnData(mintingEvents, burningEvents, decimals);
+                analysisData = analysis;
+                
+                // Update UI
+                updateStatsGrid(analysis.results);
+                updateMonthlyTable(analysis.monthlyData);
+                updateTopTables(analysis.topMinters, analysis.topBurners);
+                updateCharts(analysis.monthlyData);
+                
+                // Show dashboard
+                document.getElementById('initialState').style.display = 'none';
+                document.getElementById('dashboard-content').classList.add('visible');
+                
+                // Update timestamps
+                const now = new Date();
+                document.getElementById('lastUpdated').textContent = `Last updated: ${now.toLocaleString()}`;
+                document.getElementById('generatedTime').textContent = `Data refreshed on ${now.toISOString().replace('T', ' ').slice(0, 19)} UTC`;
+                
+                updateProgress(100);
+                hideStatus();
+                
+            } catch (error) {
+                console.error('Error refreshing data:', error);
+                showStatus(`Error: ${error.message}. Please try again.`, 'error');
+            } finally {
+                btn.disabled = false;
+                btn.classList.remove('loading');
+            }
+        }
+        
+        // CSV Export Functions
+        function downloadCSV(content, filename) {
+            const blob = new Blob([content], { type: 'text/csv;charset=utf-8;' });
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(blob);
+            link.download = filename;
+            link.click();
+        }
+        
+        function exportMonthlyCSV() {
+            if (!analysisData.monthlyData.length) {
+                alert('No data to export. Please refresh data first.');
+                return;
+            }
+            let csv = 'Month,Mint Volume,Burn Volume,Net Volume,Mint Events,Burn Events,Mint Users,Burn Users,Mint Whales,Burn Whales\n';
+            analysisData.monthlyData.forEach(d => {
+                csv += `${d.month},${d.mint_volume.toFixed(2)},${d.burn_volume.toFixed(2)},${d.net_volume.toFixed(2)},${d.mint_count},${d.burn_count},${d.mint_users},${d.burn_users},${d.mint_whales},${d.burn_whales}\n`;
+            });
+            downloadCSV(csv, 'thbk_monthly_summary.csv');
+        }
+        
+        function exportWhalesCSV() {
+            if (!analysisData.topMinters.length && !analysisData.topBurners.length) {
+                alert('No data to export. Please refresh data first.');
+                return;
+            }
+            let csv = 'Type,Rank,Address,Volume (THBK),# Transactions,Avg per Tx (THBK)\n';
+            analysisData.topMinters.forEach((m, i) => {
+                csv += `MINTER,${i+1},${m.address},${m.volume.toFixed(2)},${m.txCount},${m.avgAmount.toFixed(2)}\n`;
+            });
+            analysisData.topBurners.forEach((b, i) => {
+                csv += `BURNER,${i+1},${b.address},${b.volume.toFixed(2)},${b.txCount},${b.avgAmount.toFixed(2)}\n`;
+            });
+            downloadCSV(csv, 'thbk_whale_addresses.csv');
+        }
+        
+        function exportAllCSV() {
+            if (!analysisData.results) {
+                alert('No data to export. Please refresh data first.');
+                return;
+            }
+            const r = analysisData.results;
+            let csv = 'Data Type,Field,Value\n';
+            csv += `Summary,Total Minted,${r.total_minted.toFixed(2)}\n`;
+            csv += `Summary,Total Burned,${r.total_burned.toFixed(2)}\n`;
+            csv += `Summary,Net Supply Change,${r.net_supply.toFixed(2)}\n`;
+            csv += `Summary,Minting Events,${r.minting_events}\n`;
+            csv += `Summary,Burning Events,${r.burning_events}\n`;
+            csv += `Summary,Unique Minters,${r.unique_minters}\n`;
+            csv += `Summary,Unique Burners,${r.unique_burners}\n`;
+            csv += `Summary,Whale Threshold,${CONFIG.WHALE_THRESHOLD}\n`;
+            csv += '\n';
+            csv += 'Monthly Data\n';
+            csv += 'Month,Mint Volume,Burn Volume,Net Volume,Mint Events,Burn Events\n';
+            analysisData.monthlyData.forEach(d => {
+                csv += `${d.month},${d.mint_volume.toFixed(2)},${d.burn_volume.toFixed(2)},${d.net_volume.toFixed(2)},${d.mint_count},${d.burn_count}\n`;
+            });
+            downloadCSV(csv, 'thbk_full_analysis.csv');
+        }
+    </script>
+</body>
+</html>
