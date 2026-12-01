@@ -460,7 +460,7 @@
         
         <div class="initial-state" id="initialState">
             <h2>Welcome to THBK Analytics</h2>
-            <p>Click the Refresh Data button above to fetch the latest mint and burn data from KUB Chain.</p>
+            <p>Loading the latest saved snapshot... Click Refresh Data to fetch live data from KUB Chain.</p>
         </div>
         
         <div id="dashboard-content">
@@ -577,7 +577,8 @@
             ZERO_ADDRESS: '0x0000000000000000000000000000000000000000',
             START_DATE: new Date('2025-08-01'),
             WHALE_THRESHOLD: 20000,
-            API_URL: 'https://www.kubscan.com/api'
+            API_URL: 'https://www.kubscan.com/api',
+            SNAPSHOT_URL: 'data/thbk-mint-burn.json'
         };
         
         // Global state
@@ -642,8 +643,16 @@
                 
                 try {
                     const response = await fetch(`${CONFIG.API_URL}?${params}`);
+                    if (!response.ok) {
+                        const body = await response.text().catch(() => '');
+                        throw new Error(`KUBScan returned HTTP ${response.status}${body ? ` (${body.slice(0, 120)})` : ''}`);
+                    }
                     const data = await response.json();
-                    
+
+                    if (data.status !== '1' && !/no token transfers found/i.test(data.message || '')) {
+                        throw new Error(`KUBScan API error: ${data.message || 'unknown'}`);
+                    }
+
                     if (data.status === '1' && data.result && data.result.length > 0) {
                         const transfers = data.result;
                         
@@ -997,48 +1006,83 @@
         }
         
         // Main refresh function
+        // Snapshot written by the "Fetch THBK data" GitHub Action (same origin, so web filters don't block it)
+        async function fetchSnapshot() {
+            const response = await fetch(`${CONFIG.SNAPSHOT_URL}?t=${Date.now()}`, { cache: 'no-store' });
+            if (!response.ok) {
+                throw new Error(`Snapshot not available (HTTP ${response.status})`);
+            }
+            const snap = await response.json();
+            return {
+                mintingEvents: snap.mints || [],
+                burningEvents: snap.burns || [],
+                decimals: snap.decimals,
+                asOf: new Date(snap.generatedAt)
+            };
+        }
+
+        function renderDashboard(mintingEvents, burningEvents, decimals, asOf, sourceLabel) {
+            showStatus('Processing data...', 'loading');
+            updateProgress(95);
+
+            const analysis = analyzeMintBurnData(mintingEvents, burningEvents, decimals);
+            analysisData = analysis;
+
+            updateStatsGrid(analysis.results);
+            updateMonthlyTable(analysis.monthlyData);
+            updateTopTables(analysis.topMinters, analysis.topBurners);
+            updateCharts(analysis.monthlyData);
+
+            document.getElementById('initialState').style.display = 'none';
+            document.getElementById('dashboard-content').classList.add('visible');
+
+            document.getElementById('lastUpdated').textContent = `Data as of ${asOf.toLocaleString()} · ${sourceLabel}`;
+            document.getElementById('generatedTime').textContent = `Data as of ${asOf.toISOString().replace('T', ' ').slice(0, 19)} UTC (${sourceLabel})`;
+
+            updateProgress(100);
+            hideStatus();
+        }
+
+        async function loadSnapshot() {
+            try {
+                showStatus('Loading latest saved snapshot...', 'loading');
+                updateProgress(30);
+                const { mintingEvents, burningEvents, decimals, asOf } = await fetchSnapshot();
+                renderDashboard(mintingEvents, burningEvents, decimals, asOf, 'saved snapshot');
+                return true;
+            } catch (error) {
+                console.warn('Snapshot load failed:', error);
+                hideStatus();
+                return false;
+            }
+        }
+
+        // Refresh button: try live KUBScan data; if the network blocks it, fall back to the snapshot
         async function refreshData() {
             const btn = document.getElementById('refreshBtn');
             btn.disabled = true;
             btn.classList.add('loading');
-            
+
             try {
-                // Fetch data
                 const { mintingEvents, burningEvents, decimals } = await fetchAllMintBurnEvents();
-                
-                showStatus('Processing data...', 'loading');
-                updateProgress(95);
-                
-                // Analyze data
-                const analysis = analyzeMintBurnData(mintingEvents, burningEvents, decimals);
-                analysisData = analysis;
-                
-                // Update UI
-                updateStatsGrid(analysis.results);
-                updateMonthlyTable(analysis.monthlyData);
-                updateTopTables(analysis.topMinters, analysis.topBurners);
-                updateCharts(analysis.monthlyData);
-                
-                // Show dashboard
-                document.getElementById('initialState').style.display = 'none';
-                document.getElementById('dashboard-content').classList.add('visible');
-                
-                // Update timestamps
-                const now = new Date();
-                document.getElementById('lastUpdated').textContent = `Last updated: ${now.toLocaleString()}`;
-                document.getElementById('generatedTime').textContent = `Data refreshed on ${now.toISOString().replace('T', ' ').slice(0, 19)} UTC`;
-                
-                updateProgress(100);
-                hideStatus();
-                
-            } catch (error) {
-                console.error('Error refreshing data:', error);
-                showStatus(`Error: ${error.message}. Please try again.`, 'error');
+                renderDashboard(mintingEvents, burningEvents, decimals, new Date(), 'live from KUBScan');
+            } catch (liveError) {
+                console.error('Live fetch failed:', liveError);
+                try {
+                    const { mintingEvents, burningEvents, decimals, asOf } = await fetchSnapshot();
+                    renderDashboard(mintingEvents, burningEvents, decimals, asOf, 'saved snapshot');
+                    showStatus(`Couldn't reach KUBScan (${liveError.message}). Showing saved snapshot from ${asOf.toLocaleString()} instead.`, 'error');
+                } catch (snapError) {
+                    showStatus(`Error: ${liveError.message}. Saved snapshot also unavailable (${snapError.message}).`, 'error');
+                }
             } finally {
                 btn.disabled = false;
                 btn.classList.remove('loading');
             }
         }
+
+        // Show the saved snapshot immediately on page load
+        document.addEventListener('DOMContentLoaded', loadSnapshot);
         
         // CSV Export Functions
         function downloadCSV(content, filename) {
